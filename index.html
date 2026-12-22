@@ -3,126 +3,289 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Not Defteri Pro</title>
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>Notes Pro</title>
   <style>
+    :root {
+      --bg-dark: #161622;
+      --panel: #1f1f30;
+      --border: #32324a;
+      --accent: #6366f1;
+      --accent-hover: #4f46e5;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --danger: #ef4444;
+    }
     * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
     body {
       margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif;
-      background: #1e1e2e; color: #fff; overflow: hidden; display: flex; flex-direction: column; height: 100vh;
+      background: var(--bg-dark); color: var(--text); height: 100vh; display: flex; overflow: hidden;
     }
-    /* Üst Araç Çubuğu */
+
+    /* Sol Menü (Not Listesi) */
+    .sidebar {
+      width: 260px; background: var(--panel); border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; transition: transform 0.25s ease; z-index: 50;
+    }
+    .sidebar.closed { transform: translateX(-100%); position: absolute; height: 100%; }
+    .sidebar-header {
+      padding: 12px; border-bottom: 1px solid var(--border); display: flex; gap: 8px; align-items: center; justify-content: space-between;
+    }
+    .sidebar-header h2 { margin: 0; font-size: 16px; display: flex; align-items: center; gap: 6px; }
+    .btn {
+      background: #2b2b42; color: var(--text); border: 1px solid #3f3f5c; border-radius: 8px;
+      padding: 6px 10px; font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
+    }
+    .btn:hover { background: #373755; }
+    .btn.active, .btn.primary { background: var(--accent); border-color: #818cf8; color: #fff; }
+    .btn.danger { background: #7f1d1d; border-color: #991b1b; }
+    .note-list { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+    .note-item {
+      padding: 10px; border-radius: 8px; background: #26263b; border: 1px solid transparent;
+      cursor: pointer; display: flex; justify-content: space-between; align-items: center;
+    }
+    .note-item.active { border-color: var(--accent); background: #2e2e4f; }
+    .note-title { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 170px; }
+    .note-meta { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .sidebar-footer { padding: 10px; border-top: 1px solid var(--border); display: flex; gap: 6px; flex-wrap: wrap; }
+
+    /* Sağ Ana Alan */
+    .main { flex: 1; display: flex; flex-direction: column; min-width: 0; height: 100vh; }
+
+    /* Üst Başlık ve Sayfa Barı */
+    .topbar {
+      display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+      background: var(--panel); border-bottom: 1px solid var(--border); flex-wrap: wrap;
+    }
+    #noteTitleInput {
+      background: #161622; border: 1px solid var(--border); color: var(--text);
+      padding: 6px 10px; border-radius: 6px; font-size: 13px; font-weight: 600; width: 160px; user-select: text; -webkit-user-select: text;
+    }
+    .page-controls { display: flex; align-items: center; gap: 6px; margin-left: auto; font-size: 12px; }
+
+    /* Araç Çubuğu */
     .toolbar {
-      display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px;
-      background: #252538; border-bottom: 1px solid #3a3a52; z-index: 10;
+      display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px;
+      background: #252538; border-bottom: 1px solid var(--border); z-index: 20;
     }
-    .tool-btn {
-      background: #32324a; color: #e2e8f0; border: 1px solid #474766; border-radius: 8px;
-      padding: 6px 10px; font-size: 13px; cursor: pointer; display: flex; align-items: center; gap: 4px;
-    }
-    .tool-btn.active { background: #4f46e5; border-color: #818cf8; color: #fff; }
-    .tool-btn.danger { background: #7f1d1d; border-color: #991b1b; }
-    .sep { width: 1px; height: 24px; background: #474766; margin: 0 2px; }
-    input[type="color"] { width: 28px; height: 28px; border: none; background: none; cursor: pointer; padding: 0; }
-    input[type="range"] { width: 65px; }
+    .sep { width: 1px; height: 22px; background: var(--border); margin: 0 2px; }
+    input[type="color"] { width: 26px; height: 26px; border: none; background: none; padding: 0; cursor: pointer; }
+    input[type="range"] { width: 60px; }
     select {
-      background: #32324a; color: #fff; border: 1px solid #474766; border-radius: 6px; padding: 5px; font-size: 12px;
+      background: #2b2b42; color: var(--text); border: 1px solid #3f3f5c; border-radius: 6px; padding: 5px; font-size: 12px;
     }
-    /* Çalışma Alanı */
+
+    /* Tuval Alanı */
     .workspace {
-      position: relative; flex: 1; background: #f8fafc; overflow: hidden; touch-action: none;
+      position: relative; flex: 1; background: #0f172a; overflow: hidden; touch-action: none;
     }
-    canvas {
-      position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: block;
-    }
-    #tapeLayer {
-      position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none;
-    }
+    canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: block; }
+    #tapeLayer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+
+    /* Bant (Maskeleme) */
     .tape {
-      position: absolute; background: #eab308; border: 2px dashed #ca8a04; border-radius: 4px;
-      opacity: 0.96; pointer-events: auto; cursor: pointer; display: flex; align-items: center;
-      justify-content: center; color: #713f12; font-weight: bold; font-size: 12px; transition: opacity 0.2s;
-      box-shadow: 0 2px 6px rgba(0,0,0,0.18);
+      position: absolute; border-radius: 5px; border: 2px dashed rgba(0,0,0,0.35);
+      opacity: 0.97; display: flex; align-items: center; justify-content: center;
+      font-weight: 700; font-size: 13px; color: rgba(0,0,0,0.65); cursor: pointer;
+      box-shadow: 0 3px 8px rgba(0,0,0,0.22); transition: opacity 0.18s ease, transform 0.12s ease;
     }
-    .tape.revealed {
-      opacity: 0.18; background: #fef08a; border-style: solid;
+    .tape:active { transform: scale(0.98); }
+    .tape.revealed { opacity: 0.16; border-style: solid; }
+    .tape-del {
+      position: absolute; top: -10px; right: -10px; width: 22px; height: 22px;
+      border-radius: 50%; border: none; background: var(--danger); color: #fff;
+      font-size: 13px; display: none; align-items: center; justify-content: center; cursor: pointer;
     }
-    .tape-delete {
-      position: absolute; top: -10px; right: -10px; background: #ef4444; color: #fff;
-      width: 20px; height: 20px; border-radius: 50%; font-size: 12px; display: none;
-      align-items: center; justify-content: center; border: none; cursor: pointer;
+    .tape.show-del .tape-del { display: flex; }
+
+    @media (max-width: 768px) {
+      .sidebar { position: absolute; height: 100%; }
+      #noteTitleInput { width: 120px; }
     }
-    .tape.show-del .tape-delete { display: flex; }
   </style>
 </head>
 <body>
 
-  <div class="toolbar">
-    <button class="tool-btn active" data-tool="pen">✏️ Kalem</button>
-    <button class="tool-btn" data-tool="highlighter">🖍️ Fosfor</button>
-    <button class="tool-btn" data-tool="eraser">🧽 Silgi</button>
-    <div class="sep"></div>
-    <button class="tool-btn" data-tool="tape" title="Sürükleyerek üstünü kapat">🩹 Bant Çiz</button>
-    <button class="tool-btn" data-tool="toggleTape" title="Bantlara dokunarak aç/kapat">👁️ Bant Aç/Kapa</button>
-    <div class="sep"></div>
-    <input type="color" id="colorPicker" value="#1e293b" title="Renk" />
-    <input type="range" id="sizeSlider" min="1" max="24" value="3" title="Kalınlık" />
-    <select id="bgSelect" title="Kağıt">
-      <option value="lined">Çizgili</option>
-      <option value="grid">Kareli</option>
-      <option value="blank">Düz</option>
-    </select>
-    <div class="sep"></div>
-    <button class="tool-btn" id="undoBtn">↩️</button>
-    <button class="tool-btn" id="clearTapesBtn">🩹 Tüm Bantları Aç</button>
-    <button class="tool-btn" id="savePngBtn">💾 PNG</button>
-    <button class="tool-btn danger" id="clearBtn">🗑️</button>
-  </div>
+  <!-- Sol Menü -->
+  <aside class="sidebar closed" id="sidebar">
+    <div class="sidebar-header">
+      <h2>📓 Notes Pro</h2>
+      <button class="btn primary" id="newNoteBtn">+ Yeni</button>
+    </div>
+    <div class="note-list" id="noteList"></div>
+    <div class="sidebar-footer">
+      <button class="btn" id="exportJsonBtn">📥 Yedek Al</button>
+      <button class="btn" id="importJsonBtn">📤 Yedek Yükle</button>
+      <input type="file" id="importJsonFile" accept=".json" style="display:none" />
+    </div>
+  </aside>
 
-  <div class="workspace" id="workspace">
-    <canvas id="bgCanvas"></canvas>
-    <canvas id="drawCanvas"></canvas>
-    <div id="tapeLayer"></div>
+  <!-- Sağ Ana Bölüm -->
+  <div class="main">
+    <div class="topbar">
+      <button class="btn" id="toggleSidebarBtn">☰ Defterler</button>
+      <input type="text" id="noteTitleInput" placeholder="Not başlığı..." />
+      <div class="page-controls">
+        <button class="btn" id="prevPageBtn">◀</button>
+        <span id="pageIndicator">1 / 1</span>
+        <button class="btn" id="nextPageBtn">▶</button>
+        <button class="btn primary" id="addPageBtn">+ Sayfa</button>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <button class="btn active" data-tool="pen">✏️ Kalem</button>
+      <button class="btn" data-tool="highlighter">🖍️ Fosfor</button>
+      <button class="btn" data-tool="eraser">🧽 Silgi</button>
+      <div class="sep"></div>
+      <button class="btn" data-tool="tape">🩹 Bant Çiz</button>
+      <button class="btn" data-tool="toggleTape">👁️ Aç/Kapa</button>
+      <button class="btn" id="toggleAllTapesBtn" title="Tüm bantları aç/kapat">⚡ Tümü</button>
+      <div class="sep"></div>
+      <input type="color" id="colorPicker" value="#1e293b" title="Kalem/Bant Rengi" />
+      <input type="range" id="sizeSlider" min="1" max="26" value="3" title="Kalınlık" />
+      <select id="bgSelect" title="Kağıt Şablonu">
+        <option value="lined">Çizgili</option>
+        <option value="grid">Kareli</option>
+        <option value="dotted">Noktalı</option>
+        <option value="blank">Düz Beyaz</option>
+        <option value="dark">Koyu Tema</option>
+      </select>
+      <div class="sep"></div>
+      <button class="btn" id="undoBtn" title="Geri Al">↩️</button>
+      <button class="btn" id="redoBtn" title="İleri Al">↪️</button>
+      <button class="btn" id="addImageBtn" title="Slayt/Resim Ekle">🖼️</button>
+      <input type="file" id="imageFileInput" accept="image/*" style="display:none" />
+      <button class="btn" id="savePngBtn" title="PNG İndir">💾 PNG</button>
+      <button class="btn danger" id="clearPageBtn" title="Sayfayı Temizle">🗑️</button>
+    </div>
+
+    <div class="workspace" id="workspace">
+      <canvas id="bgCanvas"></canvas>
+      <canvas id="drawCanvas"></canvas>
+      <div id="tapeLayer"></div>
+    </div>
   </div>
 
   <script>
+    const STORAGE_KEY = 'kondehes_notes_pro_v1';
     const workspace = document.getElementById('workspace');
     const bgCanvas = document.getElementById('bgCanvas');
     const drawCanvas = document.getElementById('drawCanvas');
     const bgCtx = bgCanvas.getContext('2d');
     const ctx = drawCanvas.getContext('2d');
     const tapeLayer = document.getElementById('tapeLayer');
+    const sidebar = document.getElementById('sidebar');
 
+    let data = { notes: [], activeNoteId: null };
     let tool = 'pen';
     let color = '#1e293b';
     let size = 3;
     let isDrawing = false;
-    let lastX = 0, lastY = 0;
-    let history = [];
-    let tapes = [];
-    let currentTapeEl = null;
+    let undoStack = [];
+    let redoStack = [];
     let tapeStartX = 0, tapeStartY = 0;
+    let currentTapeEl = null;
 
-    function resize() {
-      const rect = workspace.getBoundingClientRect();
-      const snapshot = drawCanvas.toDataURL();
-      bgCanvas.width = drawCanvas.width = rect.width;
-      bgCanvas.height = drawCanvas.height = rect.height;
-      drawBackground();
-      const img = new Image();
-      img.onload = () => ctx.drawImage(img, 0, 0);
-      img.src = snapshot;
+    function createEmptyPage(bg = 'lined') {
+      return { bg, canvas: '', tapes: [] };
+    }
+
+    function createNote(title = 'Yeni Not') {
+      return {
+        id: 'n_' + Date.now(),
+        title,
+        updatedAt: new Date().toLocaleDateString('tr-TR'),
+        activePage: 0,
+        pages: [createEmptyPage('lined')]
+      };
+    }
+
+    function getActiveNote() {
+      return data.notes.find(n => n.id === data.activeNoteId);
+    }
+
+    function getActivePage() {
+      const note = getActiveNote();
+      return note ? note.pages[note.activePage] : null;
+    }
+
+    function saveAll() {
+      const page = getActivePage();
+      if (page) {
+        page.canvas = drawCanvas.toDataURL('image/png');
+        page.bg = document.getElementById('bgSelect').value;
+      }
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      } catch (e) {
+        console.warn('Hafıza dolu olabilir:', e);
+      }
+    }
+
+    function loadAll() {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        try { data = JSON.parse(raw); } catch (e) {}
+      }
+      if (!data.notes || data.notes.length === 0) {
+        const first = createNote('TUS & Staj Notları');
+        data.notes = [first];
+        data.activeNoteId = first.id;
+      }
+      if (!getActiveNote()) data.activeNoteId = data.notes[0].id;
+      renderNoteList();
+      loadActivePage();
+    }
+
+    function renderNoteList() {
+      const list = document.getElementById('noteList');
+      list.innerHTML = '';
+      data.notes.forEach(note => {
+        const item = document.createElement('div');
+        item.className = 'note-item' + (note.id === data.activeNoteId ? ' active' : '');
+        item.innerHTML = `
+          <div>
+            <div class="note-title">${note.title || 'İsimsiz'}</div>
+            <div class="note-meta">${note.pages.length} sayfa • ${note.updatedAt}</div>
+          </div>
+          <button class="btn danger" style="padding:3px 7px;" title="Sil">×</button>
+        `;
+        item.onclick = (e) => {
+          if (e.target.tagName === 'BUTTON') {
+            e.stopPropagation();
+            if (data.notes.length === 1) return alert('En az 1 not kalmalı Şef!');
+            if (!confirm(`"${note.title}" silinsin mi?`)) return;
+            data.notes = data.notes.filter(n => n.id !== note.id);
+            if (data.activeNoteId === note.id) data.activeNoteId = data.notes[0].id;
+            saveAll();
+            renderNoteList();
+            loadActivePage();
+            return;
+          }
+          saveAll();
+          data.activeNoteId = note.id;
+          renderNoteList();
+          loadActivePage();
+          if (window.innerWidth <= 768) sidebar.classList.add('closed');
+        };
+        list.appendChild(item);
+      });
     }
 
     function drawBackground() {
       const type = document.getElementById('bgSelect').value;
       const w = bgCanvas.width, h = bgCanvas.height;
-      bgCtx.fillStyle = '#ffffff';
+      bgCtx.fillStyle = type === 'dark' ? '#0f172a' : '#ffffff';
       bgCtx.fillRect(0, 0, w, h);
-      bgCtx.strokeStyle = '#e2e8f0';
+
+      bgCtx.strokeStyle = type === 'dark' ? '#1e293b' : '#e2e8f0';
+      bgCtx.fillStyle = type === 'dark' ? '#334155' : '#cbd5e1';
       bgCtx.lineWidth = 1;
 
-      if (type === 'lined') {
-        for (let y = 32; y < h; y += 32) {
+      if (type === 'lined' || type === 'dark') {
+        for (let y = 34; y < h; y += 34) {
           bgCtx.beginPath(); bgCtx.moveTo(0, y); bgCtx.lineTo(w, y); bgCtx.stroke();
         }
       } else if (type === 'grid') {
@@ -132,56 +295,38 @@
         for (let y = 28; y < h; y += 28) {
           bgCtx.beginPath(); bgCtx.moveTo(0, y); bgCtx.lineTo(w, y); bgCtx.stroke();
         }
-      }
-    }
-
-    function saveState() {
-      history.push(drawCanvas.toDataURL());
-      if (history.length > 25) history.shift();
-      localStorage.setItem('not_pro_canvas', drawCanvas.toDataURL());
-      localStorage.setItem('not_pro_tapes', JSON.stringify(tapes));
-      localStorage.setItem('not_pro_bg', document.getElementById('bgSelect').value);
-    }
-
-    function loadState() {
-      const savedBg = localStorage.getItem('not_pro_bg');
-      if (savedBg) document.getElementById('bgSelect').value = savedBg;
-      drawBackground();
-
-      const savedCanvas = localStorage.getItem('not_pro_canvas');
-      if (savedCanvas) {
-        const img = new Image();
-        img.onload = () => ctx.drawImage(img, 0, 0);
-        img.src = savedCanvas;
-      }
-
-      const savedTapes = localStorage.getItem('not_pro_tapes');
-      if (savedTapes) {
-        tapes = JSON.parse(savedTapes);
-        renderTapes();
+      } else if (type === 'dotted') {
+        for (let x = 24; x < w; x += 24) {
+          for (let y = 24; y < h; y += 24) {
+            bgCtx.beginPath(); bgCtx.arc(x, y, 1.5, 0, Math.PI * 2); bgCtx.fill();
+          }
+        }
       }
     }
 
     function renderTapes() {
       tapeLayer.innerHTML = '';
-      tapes.forEach((t, idx) => {
+      const page = getActivePage();
+      if (!page) return;
+      page.tapes.forEach((t, idx) => {
         const el = document.createElement('div');
         el.className = 'tape' + (t.revealed ? ' revealed' : '') + (tool === 'eraser' ? ' show-del' : '');
         el.style.left = t.x + 'px';
         el.style.top = t.y + 'px';
         el.style.width = t.w + 'px';
         el.style.height = t.h + 'px';
+        el.style.background = t.color || '#facc15';
         el.style.pointerEvents = (tool === 'toggleTape' || tool === 'eraser') ? 'auto' : 'none';
         el.innerHTML = t.revealed ? '' : '<span>?</span>';
 
         const delBtn = document.createElement('button');
-        delBtn.className = 'tape-delete';
+        delBtn.className = 'tape-del';
         delBtn.textContent = '×';
         delBtn.onclick = (e) => {
           e.stopPropagation();
-          tapes.splice(idx, 1);
+          page.tapes.splice(idx, 1);
           renderTapes();
-          saveState();
+          saveAll();
         };
         el.appendChild(delBtn);
 
@@ -190,17 +335,63 @@
             e.stopPropagation();
             t.revealed = !t.revealed;
             renderTapes();
-            saveState();
+            saveAll();
           }
         };
         tapeLayer.appendChild(el);
       });
     }
 
-    // Araç seçimi
-    document.querySelectorAll('.tool-btn[data-tool]').forEach(btn => {
+    function resizeCanvas(keepDrawing = true) {
+      const rect = workspace.getBoundingClientRect();
+      const snapshot = keepDrawing ? drawCanvas.toDataURL() : null;
+      bgCanvas.width = drawCanvas.width = rect.width;
+      bgCanvas.height = drawCanvas.height = rect.height;
+      drawBackground();
+      if (snapshot) {
+        const img = new Image();
+        img.onload = () => ctx.drawImage(img, 0, 0);
+        img.src = snapshot;
+      }
+    }
+
+    function loadActivePage() {
+      const note = getActiveNote();
+      const page = getActivePage();
+      if (!note || !page) return;
+
+      document.getElementById('noteTitleInput').value = note.title;
+      document.getElementById('pageIndicator').textContent = `${note.activePage + 1} / ${note.pages.length}`;
+      document.getElementById('bgSelect').value = page.bg || 'lined';
+
+      drawBackground();
+      ctx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+
+      undoStack = [];
+      redoStack = [];
+      if (page.canvas) {
+        const img = new Image();
+        img.onload = () => {
+          ctx.drawImage(img, 0, 0);
+          undoStack.push(drawCanvas.toDataURL());
+        };
+        img.src = page.canvas;
+      } else {
+        undoStack.push(drawCanvas.toDataURL());
+      }
+      renderTapes();
+    }
+
+    function pushUndo() {
+      undoStack.push(drawCanvas.toDataURL());
+      if (undoStack.length > 30) undoStack.shift();
+      redoStack = [];
+    }
+
+    // Araçlar
+    document.querySelectorAll('.btn[data-tool]').forEach(btn => {
       btn.addEventListener('click', () => {
-        document.querySelectorAll('.tool-btn[data-tool]').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.btn[data-tool]').forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
         tool = btn.dataset.tool;
         renderTapes();
@@ -209,9 +400,9 @@
 
     document.getElementById('colorPicker').addEventListener('input', e => color = e.target.value);
     document.getElementById('sizeSlider').addEventListener('input', e => size = parseInt(e.target.value));
-    document.getElementById('bgSelect').addEventListener('change', () => { drawBackground(); saveState(); });
+    document.getElementById('bgSelect').addEventListener('change', () => { drawBackground(); saveAll(); });
 
-    // Çizim ve Bant Olayları
+    // Çizim & Bant
     workspace.addEventListener('pointerdown', (e) => {
       if (tool === 'toggleTape') return;
       const rect = workspace.getBoundingClientRect();
@@ -223,6 +414,7 @@
         tapeStartX = x; tapeStartY = y;
         currentTapeEl = document.createElement('div');
         currentTapeEl.className = 'tape';
+        currentTapeEl.style.background = (color === '#1e293b') ? '#facc15' : color;
         currentTapeEl.style.left = x + 'px';
         currentTapeEl.style.top = y + 'px';
         tapeLayer.appendChild(currentTapeEl);
@@ -230,7 +422,6 @@
       }
 
       isDrawing = true;
-      lastX = x; lastY = y;
       ctx.beginPath();
       ctx.moveTo(x, y);
     });
@@ -263,81 +454,185 @@
       } else {
         ctx.globalCompositeOperation = 'source-over';
         ctx.strokeStyle = color;
-        ctx.lineWidth = Math.max(1, size * (0.5 + pressure));
+        ctx.lineWidth = Math.max(1, size * (0.4 + pressure));
       }
 
       ctx.lineTo(x, y);
       ctx.stroke();
       ctx.beginPath();
       ctx.moveTo(x, y);
-      lastX = x; lastY = y;
     });
 
-    window.addEventListener('pointerup', (e) => {
+    window.addEventListener('pointerup', () => {
       if (!isDrawing) return;
       isDrawing = false;
 
       if (tool === 'tape' && currentTapeEl) {
         const w = parseFloat(currentTapeEl.style.width) || 0;
         const h = parseFloat(currentTapeEl.style.height) || 0;
-        if (w > 10 && h > 10) {
-          tapes.push({
+        const page = getActivePage();
+        if (w > 12 && h > 12 && page) {
+          page.tapes.push({
             x: parseFloat(currentTapeEl.style.left),
             y: parseFloat(currentTapeEl.style.top),
-            w, h, revealed: false
+            w, h,
+            color: currentTapeEl.style.background,
+            revealed: false
           });
         }
         currentTapeEl = null;
         renderTapes();
+      } else {
+        ctx.globalCompositeOperation = 'source-over';
+        pushUndo();
       }
-      ctx.globalCompositeOperation = 'source-over';
-      saveState();
+      saveAll();
     });
 
-    // Diğer Butonlar
-    document.getElementById('undoBtn').addEventListener('click', () => {
-      if (history.length < 2) return;
-      history.pop();
-      const prev = history[history.length - 1];
+    // Üst Kontroller
+    document.getElementById('toggleSidebarBtn').onclick = () => sidebar.classList.toggle('closed');
+    document.getElementById('newNoteBtn').onclick = () => {
+      saveAll();
+      const n = createNote('Not ' + (data.notes.length + 1));
+      data.notes.unshift(n);
+      data.activeNoteId = n.id;
+      renderNoteList();
+      loadActivePage();
+      saveAll();
+    };
+    document.getElementById('noteTitleInput').oninput = (e) => {
+      const note = getActiveNote();
+      if (note) { note.title = e.target.value; renderNoteList(); saveAll(); }
+    };
+
+    document.getElementById('addPageBtn').onclick = () => {
+      saveAll();
+      const note = getActiveNote();
+      note.pages.push(createEmptyPage(document.getElementById('bgSelect').value));
+      note.activePage = note.pages.length - 1;
+      renderNoteList();
+      loadActivePage();
+      saveAll();
+    };
+    document.getElementById('prevPageBtn').onclick = () => {
+      const note = getActiveNote();
+      if (note.activePage > 0) { saveAll(); note.activePage--; loadActivePage(); }
+    };
+    document.getElementById('nextPageBtn').onclick = () => {
+      const note = getActiveNote();
+      if (note.activePage < note.pages.length - 1) { saveAll(); note.activePage++; loadActivePage(); }
+    };
+
+    // Undo / Redo / Tümü / Temizle / PNG
+    document.getElementById('undoBtn').onclick = () => {
+      if (undoStack.length <= 1) return;
+      redoStack.push(undoStack.pop());
       const img = new Image();
       img.onload = () => {
         ctx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
         ctx.drawImage(img, 0, 0);
-        localStorage.setItem('not_pro_canvas', prev);
+        saveAll();
       };
-      img.src = prev;
-    });
+      img.src = undoStack[undoStack.length - 1];
+    };
+    document.getElementById('redoBtn').onclick = () => {
+      if (redoStack.length === 0) return;
+      const next = redoStack.pop();
+      undoStack.push(next);
+      const img = new Image();
+      img.onload = () => {
+        ctx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+        ctx.drawImage(img, 0, 0);
+        saveAll();
+      };
+      img.src = next;
+    };
 
-    document.getElementById('clearTapesBtn').addEventListener('click', () => {
-      const allOpen = tapes.every(t => t.revealed);
-      tapes.forEach(t => t.revealed = !allOpen);
+    document.getElementById('toggleAllTapesBtn').onclick = () => {
+      const page = getActivePage();
+      if (!page || page.tapes.length === 0) return;
+      const allOpen = page.tapes.every(t => t.revealed);
+      page.tapes.forEach(t => t.revealed = !allOpen);
       renderTapes();
-      saveState();
-    });
+      saveAll();
+    };
 
-    document.getElementById('clearBtn').addEventListener('click', () => {
-      if (!confirm('Sayfa ve bantlar temizlensin mi?')) return;
+    document.getElementById('clearPageBtn').onclick = () => {
+      if (!confirm('Bu sayfadaki çizimler ve bantlar silinsin mi?')) return;
       ctx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
-      tapes = [];
+      const page = getActivePage();
+      if (page) page.tapes = [];
       renderTapes();
-      saveState();
-    });
+      pushUndo();
+      saveAll();
+    };
 
-    document.getElementById('savePngBtn').addEventListener('click', () => {
+    document.getElementById('savePngBtn').onclick = () => {
       const out = document.createElement('canvas');
       out.width = bgCanvas.width; out.height = bgCanvas.height;
       const octx = out.getContext('2d');
       octx.drawImage(bgCanvas, 0, 0);
       octx.drawImage(drawCanvas, 0, 0);
       const a = document.createElement('a');
-      a.download = 'not-' + Date.now() + '.png';
+      a.download = (getActiveNote().title || 'not') + '-s' + (getActiveNote().activePage + 1) + '.png';
       a.href = out.toDataURL('image/png');
       a.click();
-    });
+    };
 
-    window.addEventListener('resize', resize);
-    resize();
-    loadState();
+    // Resim / Slayt Yükleme
+    document.getElementById('addImageBtn').onclick = () => document.getElementById('imageFileInput').click();
+    document.getElementById('imageFileInput').onchange = (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          const scale = Math.min(drawCanvas.width / img.width, drawCanvas.height / img.height, 1);
+          const w = img.width * scale;
+          const h = img.height * scale;
+          const x = (drawCanvas.width - w) / 2;
+          const y = (drawCanvas.height - h) / 2;
+          ctx.drawImage(img, x, y, w, h);
+          pushUndo();
+          saveAll();
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    };
+
+    // JSON Yedek Al / Yükle
+    document.getElementById('exportJsonBtn').onclick = () => {
+      saveAll();
+      const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'notes-pro-yedek.json';
+      a.click();
+    };
+    document.getElementById('importJsonBtn').onclick = () => document.getElementById('importJsonFile').click();
+    document.getElementById('importJsonFile').onchange = (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        try {
+          data = JSON.parse(ev.target.result);
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+          renderNoteList();
+          loadActivePage();
+          alert('Yedek yüklendi Şef!');
+        } catch (err) {
+          alert('Dosya okunamadı!');
+        }
+      };
+      reader.readAsText(file);
+    };
+
+    window.addEventListener('resize', () => resizeCanvas(true));
+    resizeCanvas(false);
+    loadAll();
   </script>
 </body>
 </html>
