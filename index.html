@@ -1,647 +1,555 @@
-<!DOCTYPE html>
-<html lang="tr">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="mobile-web-app-capable" content="yes" />
-  <title>Notes Ultra PDF</title>
-  <!-- PDF.js Kütüphanesi -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-  <script>
-    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-  </script>
-  <style>
-    :root {
-      --bg-dark: #11111b;
-      --panel: #181825;
-      --panel-2: #1e1e2e;
-      --border: #313244;
-      --accent: #6366f1;
-      --text: #cdd6f4;
-      --muted: #9399b2;
-      --danger: #e11d48;
-      --success: #10b981;
-    }
-    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
-    body {
-      margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif;
-      background: var(--bg-dark); color: var(--text); height: 100vh; display: flex; overflow: hidden;
-    }
+import streamlit as st
+import yfinance as yf
+import pandas as pd
+import numpy as np
+import plotly.graph_objects as go
+from plotly.subplots import make_subplots
+import json
+from datetime import datetime
 
-    /* Sol Menü */
-    .sidebar {
-      width: 270px; background: var(--panel); border-right: 1px solid var(--border);
-      display: flex; flex-direction: column; transition: transform 0.25s ease; z-index: 60;
-    }
-    .sidebar.closed { transform: translateX(-100%); position: absolute; height: 100%; }
-    .sidebar-header {
-      padding: 12px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between;
-    }
-    .sidebar-header h2 { margin: 0; font-size: 16px; color: #fff; }
-    .search-box { padding: 8px 10px; border-bottom: 1px solid var(--border); }
-    .search-box input {
-      width: 100%; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border);
-      background: var(--bg-dark); color: #fff; font-size: 12px; user-select: text; -webkit-user-select: text;
-    }
-    .note-list { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
-    .note-item {
-      padding: 10px; border-radius: 10px; background: var(--panel-2); border: 1px solid transparent;
-      cursor: pointer; display: flex; justify-content: space-between; align-items: center;
-    }
-    .note-item.active { border-color: var(--accent); background: #262642; }
-    .note-title { font-size: 13px; font-weight: 600; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 175px; }
-    .note-meta { font-size: 11px; color: var(--muted); margin-top: 3px; }
-    .sidebar-footer { padding: 10px; border-top: 1px solid var(--border); display: flex; gap: 6px; flex-wrap: wrap; }
+# --- SAYFA AYARLARI ---
+st.set_page_config(page_title="BIST & Kripto Sniper V5.1", page_icon="🎯", layout="wide")
 
-    /* Butonlar */
-    .btn {
-      background: #252538; color: var(--text); border: 1px solid #3c3c57; border-radius: 8px;
-      padding: 6px 9px; font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
-      transition: background 0.15s;
-    }
-    .btn:hover { background: #31314b; }
-    .btn.active, .btn.primary { background: var(--accent); border-color: #818cf8; color: #fff; }
-    .btn.danger { background: #4c1d24; border-color: #881337; color: #fecdd3; }
-    .btn.on { background: #065f46; border-color: #10b981; color: #fff; }
-    .btn.pdf { background: #7c2d12; border-color: #ea580c; color: #ffedd5; }
+# --- SANAL PORTFÖY HAFIZASI (GÜVENLİ BAŞLATMA) ---
+if "portfolios" not in st.session_state or not isinstance(st.session_state["portfolios"], dict):
+    st.session_state["portfolios"] = {}
 
-    /* Ana Alan */
-    .main { flex: 1; display: flex; flex-direction: column; min-width: 0; height: 100vh; }
+if "BIST" not in st.session_state["portfolios"]:
+    st.session_state["portfolios"]["BIST"] = {"cash": 50000.0, "open": [], "closed": []}
 
-    /* Üst Bar */
-    .topbar {
-      display: flex; align-items: center; gap: 8px; padding: 7px 10px;
-      background: var(--panel); border-bottom: 1px solid var(--border); flex-wrap: wrap;
-    }
-    #noteTitleInput {
-      background: var(--bg-dark); border: 1px solid var(--border); color: #fff;
-      padding: 6px 10px; border-radius: 8px; font-size: 13px; font-weight: 600; width: 150px;
-      user-select: text; -webkit-user-select: text;
-    }
-    .page-controls { display: flex; align-items: center; gap: 5px; margin-left: auto; font-size: 12px; }
+if "KRIPTO" not in st.session_state["portfolios"]:
+    st.session_state["portfolios"]["KRIPTO"] = {"cash": 2000.0, "open": [], "closed": []}
 
-    /* Araç Çubuğu */
-    .toolbar {
-      display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 6px 10px;
-      background: var(--panel-2); border-bottom: 1px solid var(--border); z-index: 25;
-    }
-    .sep { width: 1px; height: 22px; background: var(--border); margin: 0 2px; }
-    input[type="color"] { width: 26px; height: 26px; border: none; background: none; padding: 0; cursor: pointer; }
-    input[type="range"] { width: 58px; }
-    select {
-      background: #252538; color: #fff; border: 1px solid #3c3c57; border-radius: 7px; padding: 5px; font-size: 12px;
-    }
+# --- VARLIK LİSTELERİ ---
+BIST_30 = [
+    "AKBNK.IS", "ALARK.IS", "ARCLK.IS", "ASELS.IS", "ASTOR.IS", "BIMAS.IS",
+    "BRSAN.IS", "DOAS.IS", "EKGYO.IS", "ENKAI.IS", "EREGL.IS", "FROTO.IS",
+    "GARAN.IS", "GUBRF.IS", "HEKTS.IS", "ISCTR.IS", "KCHOL.IS", "KONTR.IS",
+    "KOZAL.IS", "KRDMD.IS", "MGROS.IS", "ODAS.IS", "OYAKC.IS", "PETKM.IS",
+    "PGSUS.IS", "SAHOL.IS", "SASA.IS", "SISE.IS", "TCELL.IS", "THYAO.IS",
+    "TOASO.IS", "TUPRS.IS", "YKBNK.IS"
+]
 
-    /* Tuval / Zoom Konteyneri */
-    .viewport {
-      position: relative; flex: 1; background: #0b0b12; overflow: hidden; touch-action: none;
-    }
-    .stage {
-      position: absolute; top: 0; left: 0; transform-origin: 0 0;
-      width: 100%; height: 100%; box-shadow: 0 10px 40px rgba(0,0,0,0.45);
-    }
-    canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: block; }
-    #tempCanvas { pointer-events: none; z-index: 5; }
-    #tapeLayer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 10; }
+BIST_100 = sorted(list(set(BIST_30 + [
+    "AEFES.IS", "AGHOL.IS", "AHGAZ.IS", "AKCNS.IS", "AKFGY.IS", "AKFYE.IS",
+    "AKSA.IS", "AKSEN.IS", "ALFAS.IS", "ANHYT.IS", "ANSGR.IS", "BERA.IS",
+    "BFREN.IS", "BIENY.IS", "BRYAT.IS", "BTCIM.IS", "CANTE.IS", "CCOLA.IS",
+    "CIMSA.IS", "CWENE.IS", "DEVA.IS", "DOHOL.IS", "ECILC.IS", "ECZYT.IS",
+    "EGEEN.IS", "ENERY.IS", "ENJSA.IS", "EUPWR.IS", "EUREN.IS", "GESAN.IS",
+    "GOLTS.IS", "HALKB.IS", "ISGYO.IS", "ISMEN.IS", "IZENR.IS", "KAYSE.IS",
+    "KCAER.IS", "KLSER.IS", "KONYA.IS", "KOZAA.IS", "MAVI.IS", "MIATK.IS",
+    "OTKAR.IS", "PENTA.IS", "QUAGR.IS", "REEDR.IS", "SDTTR.IS", "SKBNK.IS",
+    "SMRTG.IS", "SOKM.IS", "TABGD.IS", "TAVHL.IS", "TKFEN.IS", "TMSN.IS",
+    "TSKB.IS", "TTKOM.IS", "TTRAK.IS", "TUKAS.IS", "TURSG.IS", "ULKER.IS",
+    "VAKBN.IS", "VESBE.IS", "VESTL.IS", "YEOTK.IS", "YYLGD.IS", "ZOREN.IS"
+])))
 
-    /* Bant */
-    .tape {
-      position: absolute; border-radius: 6px; border: 2px dashed rgba(0,0,0,0.4);
-      opacity: 0.97; display: flex; align-items: center; justify-content: center;
-      font-weight: 800; font-size: 13px; color: rgba(0,0,0,0.65); cursor: pointer;
-      box-shadow: 0 3px 10px rgba(0,0,0,0.25); transition: opacity 0.16s ease;
-    }
-    .tape.revealed { opacity: 0.15; border-style: solid; }
-    .tape-del {
-      position: absolute; top: -11px; right: -11px; width: 22px; height: 22px;
-      border-radius: 50%; border: none; background: var(--danger); color: #fff;
-      font-size: 13px; display: none; align-items: center; justify-content: center; cursor: pointer;
-    }
-    .tape.show-del .tape-del { display: flex; }
+KRIPTO_TOP = [
+    "BTC-USD", "ETH-USD", "SOL-USD", "BNB-USD", "XRP-USD", "ADA-USD",
+    "DOGE-USD", "AVAX-USD", "LINK-USD", "DOT-USD", "TRX-USD", "TON11419-USD",
+    "SUI20947-USD", "NEAR-USD", "APT21794-USD", "UNI7083-USD", "LTC-USD",
+    "ATOM-USD", "ARB11841-USD", "OP-USD", "INJ-USD", "FET-USD", "RNDR-USD",
+    "AAVE-USD", "FIL-USD", "ALGO-USD", "VET-USD", "SAND-USD", "MANA-USD", "PEPE24478-USD"
+]
 
-    /* Yükleniyor Overlay */
-    #loadingOverlay {
-      display: none; position: fixed; inset: 0; background: rgba(17,17,27,0.85);
-      z-index: 100; align-items: center; justify-content: center; flex-direction: column; gap: 10px;
-      color: #fff; font-size: 15px; font-weight: 600;
-    }
+def rnd_price(val):
+    val = float(val)
+    if val < 0.01: return round(val, 6)
+    if val < 1.0: return round(val, 4)
+    return round(val, 2)
 
-    @media (max-width: 768px) {
-      .sidebar { position: absolute; height: 100%; }
-      #noteTitleInput { width: 110px; }
-    }
-  </style>
-</head>
-<body>
+def clean_symbol(ticker):
+    return ticker.replace(".IS", "").split("-")[0]
 
-  <div id="loadingOverlay">
-    <div>📄 PDF işleniyor...</div>
-    <div id="loadingText" style="font-size:12px; color:#9399b2;">Lütfen bekleyin</div>
-  </div>
+# --- PRO İNDİKATÖR MOTORU ---
+def process_dataframe(df, is_4h=False):
+    df = df.dropna(subset=["Open", "High", "Low", "Close"]).copy()
+    if df.empty:
+        return None, True
 
-  <!-- Sol Menü -->
-  <aside class="sidebar closed" id="sidebar">
-    <div class="sidebar-header">
-      <h2>📓 Notes Ultra</h2>
-      <button class="btn primary" id="newNoteBtn">+ Yeni</button>
-    </div>
-    <div class="search-box">
-      <input type="text" id="searchInput" placeholder="Notlarda ara..." />
-    </div>
-    <div class="note-list" id="noteList"></div>
-    <div class="sidebar-footer">
-      <button class="btn" id="exportJsonBtn">📥 Yedek Al</button>
-      <button class="btn" id="importJsonBtn">📤 Yükle</button>
-      <input type="file" id="importJsonFile" accept=".json" style="display:none" />
-    </div>
-  </aside>
+    mtf_bullish = True
+    if is_4h:
+        df_1d = df.resample("1D").agg({"Close": "last"}).dropna()
+        if len(df_1d) >= 50:
+            ema50_1d = df_1d["Close"].ewm(span=50, adjust=False).mean().iloc[-1]
+            mtf_bullish = bool(df_1d["Close"].iloc[-1] > ema50_1d)
 
-  <!-- Ana Bölüm -->
-  <div class="main">
-    <div class="topbar">
-      <button class="btn" id="toggleSidebarBtn">☰</button>
-      <input type="text" id="noteTitleInput" placeholder="Not başlığı..." />
-      <button class="btn pdf" id="addPdfBtn" title="PDF Yükle ve Sayfalara Ayır">📄 PDF Ekle</button>
-      <input type="file" id="pdfFileInput" accept="application/pdf" style="display:none" />
-      <button class="btn" id="palmBtn" title="Sadece Kalem (Avuç İçi Reddi)">🖊️ Sadece Kalem</button>
-      <div class="page-controls">
-        <button class="btn" id="zoomOutBtn">−</button>
-        <span id="zoomIndicator">100%</span>
-        <button class="btn" id="zoomInBtn">+</button>
-        <div class="sep"></div>
-        <button class="btn" id="prevPageBtn">◀</button>
-        <span id="pageIndicator">1/1</span>
-        <button class="btn" id="nextPageBtn">▶</button>
-        <button class="btn primary" id="addPageBtn">+ Sayfa</button>
-      </div>
-    </div>
+        df = df.resample("4h").agg({
+            "Open": "first", "High": "max", "Low": "min",
+            "Close": "last", "Volume": "sum"
+        }).dropna()
 
-    <div class="toolbar">
-      <button class="btn active" data-tool="pen">✏️ Kalem</button>
-      <button class="btn" data-tool="highlighter">🖍️ Fosfor</button>
-      <button class="btn" data-tool="eraser">🧽 Silgi</button>
-      <button class="btn" data-tool="pan">✋ Kaydır</button>
-      <div class="sep"></div>
-      <select id="shapeSelect" title="Şekil Aracı">
-        <option value="line">📏 Çizgi</option>
-        <option value="arrow">➡️ Ok</option>
-        <option value="rect">▭ Kutu</option>
-        <option value="circle">◯ Daire</option>
-      </select>
-      <button class="btn" data-tool="shape">⬡ Şekil</button>
-      <button class="btn" data-tool="text">T Metin</button>
-      <button class="btn" data-tool="laser">🔴 Lazer</button>
-      <div class="sep"></div>
-      <button class="btn" data-tool="tape">🩹 Bant Çiz</button>
-      <button class="btn" data-tool="toggleTape">👁️ Aç/Kapa</button>
-      <button class="btn" id="toggleAllTapesBtn">⚡ Tümü</button>
-      <div class="sep"></div>
-      <input type="color" id="colorPicker" value="#1e293b" title="Renk" />
-      <input type="range" id="sizeSlider" min="1" max="28" value="3" title="Kalınlık" />
-      <select id="bgSelect" title="Kağıt Şablonu">
-        <option value="lined">Çizgili</option>
-        <option value="grid">Kareli</option>
-        <option value="dotted">Noktalı</option>
-        <option value="blank">Düz Beyaz</option>
-        <option value="dark">Koyu Tema</option>
-      </select>
-      <div class="sep"></div>
-      <button class="btn" id="undoBtn">↩️</button>
-      <button class="btn" id="redoBtn">↪️</button>
-      <button class="btn" id="addImageBtn" title="Resim Ekle">🖼️</button>
-      <input type="file" id="imageFileInput" accept="image/*" style="display:none" />
-      <button class="btn" id="savePngBtn" title="PNG İndir">💾</button>
-      <button class="btn danger" id="clearPageBtn" title="Sayfayı Temizle">🗑️</button>
-    </div>
+    if len(df) < 60:
+        return None, mtf_bullish
 
-    <div class="viewport" id="viewport">
-      <div class="stage" id="stage">
-        <canvas id="bgCanvas"></canvas>
-        <canvas id="drawCanvas"></canvas>
-        <canvas id="tempCanvas"></canvas>
-        <div id="tapeLayer"></div>
-      </div>
-    </div>
-  </div>
+    df["EMA20"] = df["Close"].ewm(span=20, adjust=False).mean()
+    df["EMA50"] = df["Close"].ewm(span=50, adjust=False).mean()
+    if not is_4h:
+        mtf_bullish = bool(df["Close"].iloc[-1] > df["EMA50"].iloc[-1])
 
-  <script>
-    const STORAGE_KEY = 'kondehes_notes_ultra_v2';
-    const viewport = document.getElementById('viewport');
-    const stage = document.getElementById('stage');
-    const bgCanvas = document.getElementById('bgCanvas');
-    const drawCanvas = document.getElementById('drawCanvas');
-    const tempCanvas = document.getElementById('tempCanvas');
-    const bgCtx = bgCanvas.getContext('2d');
-    const ctx = drawCanvas.getContext('2d');
-    const tCtx = tempCanvas.getContext('2d');
-    const tapeLayer = document.getElementById('tapeLayer');
-    const sidebar = document.getElementById('sidebar');
-    const loadingOverlay = document.getElementById('loadingOverlay');
-    const loadingText = document.getElementById('loadingText');
+    delta = df["Close"].diff()
+    gain = (delta.where(delta > 0, 0)).rolling(window=14).mean()
+    loss = (-delta.where(delta < 0, 0)).rolling(window=14).mean()
+    rs = gain / loss.replace(0, np.nan)
+    df["RSI"] = 100 - (100 / (1 + rs))
 
-    let data = { notes: [], activeNoteId: null };
-    let tool = 'pen';
-    let color = '#1e293b';
-    let size = 3;
-    let penOnly = false;
+    ema12 = df["Close"].ewm(span=12, adjust=False).mean()
+    ema26 = df["Close"].ewm(span=26, adjust=False).mean()
+    df["MACD"] = ema12 - ema26
+    df["MACD_Sig"] = df["MACD"].ewm(span=9, adjust=False).mean()
 
-    let zoom = 1, panX = 0, panY = 0;
-    let isDrawing = false, isPanning = false;
-    let startX = 0, startY = 0, panStartX = 0, panStartY = 0;
-    let undoStack = [], redoStack = [];
-    let currentTapeEl = null;
+    high_low = df["High"] - df["Low"]
+    high_close = np.abs(df["High"] - df["Close"].shift())
+    low_close = np.abs(df["Low"] - df["Close"].shift())
+    tr = pd.concat([high_low, high_close, low_close], axis=1).max(axis=1)
+    df["ATR"] = tr.rolling(window=14).mean()
 
-    function createEmptyPage(bg = 'lined', bgImage = '') { return { bg, bgImage, canvas: '', tapes: [] }; }
-    function createNote(title = 'Yeni Not') {
-      return { id: 'n_' + Date.now(), title, updatedAt: new Date().toLocaleDateString('tr-TR'), activePage: 0, pages: [createEmptyPage('lined')] };
-    }
-    const getActiveNote = () => data.notes.find(n => n.id === data.activeNoteId);
-    const getActivePage = () => { const n = getActiveNote(); return n ? n.pages[n.activePage] : null; };
+    up_move = df["High"].diff()
+    down_move = -df["Low"].diff()
+    plus_dm = np.where((up_move > down_move) & (up_move > 0), up_move, 0.0)
+    minus_dm = np.where((down_move > up_move) & (down_move > 0), down_move, 0.0)
 
-    function updateTransform() {
-      stage.style.transform = `translate(${panX}px, ${panY}px) scale(${zoom})`;
-      document.getElementById('zoomIndicator').textContent = Math.round(zoom * 100) + '%';
-    }
+    tr_14 = tr.rolling(window=14).sum().replace(0, np.nan)
+    plus_di = 100 * (pd.Series(plus_dm, index=df.index).rolling(window=14).sum() / tr_14)
+    minus_di = 100 * (pd.Series(minus_dm, index=df.index).rolling(window=14).sum() / tr_14)
+    dx = 100 * np.abs(plus_di - minus_di) / (plus_di + minus_di).replace(0, np.nan)
+    df["ADX"] = dx.rolling(window=14).mean()
 
-    function getCanvasCoords(e) {
-      const rect = stage.getBoundingClientRect();
-      return { x: (e.clientX - rect.left) / zoom, y: (e.clientY - rect.top) / zoom };
-    }
+    df["VolMA20"] = df["Volume"].rolling(window=20).mean()
+    df["VolRatio"] = df["Volume"] / df["VolMA20"].replace(0, np.nan)
 
-    function saveAll() {
-      const page = getActivePage();
-      if (page) {
-        page.canvas = drawCanvas.toDataURL('image/png');
-        page.bg = document.getElementById('bgSelect').value;
-      }
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-      } catch (e) {
-        console.warn('localStorage doldu, büyük PDF için JSON yedek al:', e);
-      }
-    }
+    fmt = "%d %b %H:%M" if is_4h else "%d %b %y"
+    df["DateStr"] = df.index.strftime(fmt)
+    return df, mtf_bullish
 
-    function loadAll() {
-      const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('kondehes_notes_ultra_v1');
-      if (raw) { try { data = JSON.parse(raw); } catch (e) {} }
-      if (!data.notes || data.notes.length === 0) {
-        const first = createNote('TUS & Staj Notları');
-        data.notes = [first];
-        data.activeNoteId = first.id;
-      }
-      if (!getActiveNote()) data.activeNoteId = data.notes[0].id;
-      renderNoteList();
-      loadActivePage();
-    }
+def find_support_resistance(df, lookback=80):
+    sub = df.tail(lookback)
+    son_fiyat = sub["Close"].iloc[-1]
+    highs, lows = sub["High"], sub["Low"]
 
-    function renderNoteList() {
-      const q = document.getElementById('searchInput').value.toLowerCase();
-      const list = document.getElementById('noteList');
-      list.innerHTML = '';
-      data.notes.filter(n => (n.title || '').toLowerCase().includes(q)).forEach(note => {
-        const item = document.createElement('div');
-        item.className = 'note-item' + (note.id === data.activeNoteId ? ' active' : '');
-        item.innerHTML = `
-          <div>
-            <div class="note-title">${note.title || 'İsimsiz'}</div>
-            <div class="note-meta">${note.pages.length} sayfa • ${note.updatedAt}</div>
-          </div>
-          <button class="btn danger" style="padding:2px 6px;">×</button>
-        `;
-        item.onclick = (e) => {
-          if (e.target.tagName === 'BUTTON') {
-            e.stopPropagation();
-            if (data.notes.length === 1) return alert('En az 1 not kalmalı Şef!');
-            if (!confirm(`"${note.title}" silinsin mi?`)) return;
-            data.notes = data.notes.filter(n => n.id !== note.id);
-            if (data.activeNoteId === note.id) data.activeNoteId = data.notes[0].id;
-            saveAll(); renderNoteList(); loadActivePage(); return;
-          }
-          saveAll(); data.activeNoteId = note.id; renderNoteList(); loadActivePage();
-          if (window.innerWidth <= 768) sidebar.classList.add('closed');
-        };
-        list.appendChild(item);
-      });
-    }
+    piv_highs = highs[(highs == highs.rolling(5, center=True).max())].dropna().values
+    piv_lows = lows[(lows == lows.rolling(5, center=True).min())].dropna().values
 
-    function drawBackground() {
-      const page = getActivePage();
-      const type = document.getElementById('bgSelect').value;
-      const w = bgCanvas.width, h = bgCanvas.height;
-      bgCtx.fillStyle = type === 'dark' ? '#0f172a' : '#ffffff';
-      bgCtx.fillRect(0, 0, w, h);
+    direncler = sorted([p for p in piv_highs if p > son_fiyat * 1.005])
+    destekler = sorted([p for p in piv_lows if p < son_fiyat * 0.995], reverse=True)
 
-      // Eğer sayfada PDF / arka plan resmi varsa onu çiz (silgiden etkilenmez!)
-      if (page && page.bgImage) {
-        const img = new Image();
-        img.onload = () => {
-          const s = Math.min(w / img.width, h / img.height);
-          bgCtx.drawImage(img, (w - img.width * s) / 2, (h - img.height * s) / 2, img.width * s, img.height * s);
-        };
-        img.src = page.bgImage;
-        return;
-      }
+    return (
+        rnd_price(destekler[0]) if destekler else rnd_price(sub["Low"].min()),
+        rnd_price(direncler[0]) if direncler else rnd_price(sub["High"].max())
+    )
 
-      bgCtx.strokeStyle = type === 'dark' ? '#1e293b' : '#e2e8f0';
-      bgCtx.fillStyle = type === 'dark' ? '#334155' : '#cbd5e1';
-      bgCtx.lineWidth = 1;
+def run_v5_backtest(df, rsi_min, rsi_max, vol_mult, adx_min, atr_sl, atr_tp, use_trailing=True):
+    signals = (
+        (df["Close"] > df["EMA50"]) &
+        (df["EMA20"] > df["EMA50"]) &
+        (df["MACD"] > df["MACD_Sig"]) &
+        (df["RSI"] >= rsi_min) & (df["RSI"] <= rsi_max) &
+        (df["VolRatio"] >= vol_mult) &
+        (df["ADX"] >= adx_min)
+    )
+    wins, losses = 0, 0
+    gross_profit, gross_loss = 0.0, 0.0
+    comm = 0.002
+    signal_dates = df.index[signals].tolist()
 
-      if (type === 'lined' || type === 'dark') {
-        for (let y = 34; y < h; y += 34) { bgCtx.beginPath(); bgCtx.moveTo(0, y); bgCtx.lineTo(w, y); bgCtx.stroke(); }
-      } else if (type === 'grid') {
-        for (let x = 28; x < w; x += 28) { bgCtx.beginPath(); bgCtx.moveTo(x, 0); bgCtx.lineTo(x, h); bgCtx.stroke(); }
-        for (let y = 28; y < h; y += 28) { bgCtx.beginPath(); bgCtx.moveTo(0, y); bgCtx.lineTo(w, y); bgCtx.stroke(); }
-      } else if (type === 'dotted') {
-        for (let x = 24; x < w; x += 24)
-          for (let y = 24; y < h; y += 24) { bgCtx.beginPath(); bgCtx.arc(x, y, 1.5, 0, Math.PI * 2); bgCtx.fill(); }
-      }
-    }
+    for idx in signal_dates:
+        pos = df.index.get_loc(idx)
+        if pos + 1 >= len(df) or pd.isna(df["ATR"].iloc[pos]):
+            continue
+        entry = df["Close"].iloc[pos]
+        atr = df["ATR"].iloc[pos]
+        sl_price = entry - (atr * atr_sl)
+        tp_price = entry + (atr * atr_tp)
+        trail_trigger = entry + (atr * (atr_tp * 0.5))
+        current_sl = sl_price
 
-    function renderTapes() {
-      tapeLayer.innerHTML = '';
-      const page = getActivePage();
-      if (!page) return;
-      page.tapes.forEach((t, idx) => {
-        const el = document.createElement('div');
-        el.className = 'tape' + (t.revealed ? ' revealed' : '') + (tool === 'eraser' ? ' show-del' : '');
-        el.style.cssText = `left:${t.x}px; top:${t.y}px; width:${t.w}px; height:${t.h}px; background:${t.color || '#facc15'}; pointer-events:${(tool === 'toggleTape' || tool === 'eraser') ? 'auto' : 'none'};`;
-        el.innerHTML = t.revealed ? '' : '<span>?</span>';
+        for _, row in df.iloc[pos + 1 : pos + 25].iterrows():
+            if use_trailing and row["High"] >= trail_trigger:
+                current_sl = max(current_sl, entry * 1.003)
 
-        const delBtn = document.createElement('button');
-        delBtn.className = 'tape-del'; delBtn.textContent = '×';
-        delBtn.onclick = (e) => { e.stopPropagation(); page.tapes.splice(idx, 1); renderTapes(); saveAll(); };
-        el.appendChild(delBtn);
-        el.onclick = (e) => {
-          if (tool === 'toggleTape') { e.stopPropagation(); t.revealed = !t.revealed; renderTapes(); saveAll(); }
-        };
-        tapeLayer.appendChild(el);
-      });
-    }
+            if row["Low"] <= current_sl:
+                ret = ((current_sl - entry) / entry) - comm
+                if ret > 0:
+                    wins += 1
+                    gross_profit += ret
+                else:
+                    losses += 1
+                    gross_loss += abs(ret)
+                break
+            if row["High"] >= tp_price:
+                ret = ((tp_price - entry) / entry) - comm
+                wins += 1
+                gross_profit += ret
+                break
 
-    function resizeCanvas(keep = true) {
-      const rect = viewport.getBoundingClientRect();
-      const snap = keep ? drawCanvas.toDataURL() : null;
-      bgCanvas.width = drawCanvas.width = tempCanvas.width = rect.width;
-      bgCanvas.height = drawCanvas.height = tempCanvas.height = rect.height;
-      drawBackground();
-      if (snap) { const img = new Image(); img.onload = () => ctx.drawImage(img, 0, 0); img.src = snap; }
-    }
+    total = wins + losses
+    win_rate = round((wins / total * 100), 1) if total > 0 else 0.0
+    profit_factor = round(gross_profit / gross_loss, 2) if gross_loss > 0 else (round(gross_profit * 10, 2) if gross_profit > 0 else 0.0)
+    return total, win_rate, profit_factor, signal_dates
 
-    function loadActivePage() {
-      const note = getActiveNote(), page = getActivePage();
-      if (!note || !page) return;
-      document.getElementById('noteTitleInput').value = note.title;
-      document.getElementById('pageIndicator').textContent = `${note.activePage + 1}/${note.pages.length}`;
-      document.getElementById('bgSelect').value = page.bg || 'lined';
-      drawBackground();
-      ctx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
-      undoStack = []; redoStack = [];
-      if (page.canvas) {
-        const img = new Image();
-        img.onload = () => { ctx.drawImage(img, 0, 0); undoStack.push(drawCanvas.toDataURL()); };
-        img.src = page.canvas;
-      } else { undoStack.push(drawCanvas.toDataURL()); }
-      renderTapes();
-    }
+@st.cache_data(ttl=900)
+def batch_fetch(tickers_tuple, period, interval, is_4h):
+    tickers = list(tickers_tuple)
+    raw = yf.download(tickers, period=period, interval=interval, group_by="ticker", threads=True, progress=False)
+    data_dict, mtf_dict = {}, {}
 
-    function pushUndo() {
-      undoStack.push(drawCanvas.toDataURL());
-      if (undoStack.length > 35) undoStack.shift();
-      redoStack = [];
-    }
+    if len(tickers) == 1:
+        t = tickers[0]
+        df_t = raw[t] if isinstance(raw.columns, pd.MultiIndex) and t in raw.columns.levels[0] else raw
+        processed, mtf_ok = process_dataframe(df_t, is_4h=is_4h)
+        if processed is not None:
+            data_dict[t] = processed
+            mtf_dict[t] = mtf_ok
+    else:
+        for t in tickers:
+            try:
+                if t in raw.columns.levels[0]:
+                    processed, mtf_ok = process_dataframe(raw[t], is_4h=is_4h)
+                    if processed is not None:
+                        data_dict[t] = processed
+                        mtf_dict[t] = mtf_ok
+            except Exception:
+                continue
+    return data_dict, mtf_dict
 
-    function drawShape(targetCtx, type, x1, y1, x2, y2) {
-      targetCtx.strokeStyle = color; targetCtx.lineWidth = size; targetCtx.lineCap = 'round'; targetCtx.lineJoin = 'round';
-      targetCtx.beginPath();
-      if (type === 'line') { targetCtx.moveTo(x1, y1); targetCtx.lineTo(x2, y2); }
-      else if (type === 'rect') { targetCtx.strokeRect(x1, y1, x2 - x1, y2 - y1); return; }
-      else if (type === 'circle') { const r = Math.hypot(x2 - x1, y2 - y1); targetCtx.arc(x1, y1, r, 0, Math.PI * 2); }
-      else if (type === 'arrow') {
-        const angle = Math.atan2(y2 - y1, x2 - x1), head = 10 + size * 1.5;
-        targetCtx.moveTo(x1, y1); targetCtx.lineTo(x2, y2);
-        targetCtx.lineTo(x2 - head * Math.cos(angle - Math.PI / 6), y2 - head * Math.sin(angle - Math.PI / 6));
-        targetCtx.moveTo(x2, y2);
-        targetCtx.lineTo(x2 - head * Math.cos(angle + Math.PI / 6), y2 - head * Math.sin(angle + Math.PI / 6));
-      }
-      targetCtx.stroke();
-    }
+# --- SOL KONTROL PANELİ ---
+st.sidebar.title("🎛️ Sniper Pro V5.1")
+piyasa_sec = st.sidebar.radio("🌐 Piyasa Seçimi", ["🇹🇷 BIST (Hisse)", "🪙 Kripto (USD)"], horizontal=True)
+is_crypto = "Kripto" in piyasa_sec
+market_key = "KRIPTO" if is_crypto else "BIST"
+curr = "$" if is_crypto else "TL"
+bench_ticker = "BTC-USD" if is_crypto else "XU100.IS"
+bench_name = "Bitcoin (BTC)" if is_crypto else "BIST 100 (XU100)"
 
-    // PDF Yükleme ve Her Sayfayı Ayrı Defter Sayfasına Dönüştürme
-    document.getElementById('addPdfBtn').onclick = () => document.getElementById('pdfFileInput').click();
-    document.getElementById('pdfFileInput').onchange = async (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
-      saveAll();
-      loadingOverlay.style.display = 'flex';
-      loadingText.textContent = 'PDF açılıyor...';
-      try {
-        const arrayBuffer = await file.arrayBuffer();
-        const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
-        const maxPages = Math.min(pdf.numPages, 30); // Hafıza dostu sınır: tek seferde maks 30 sayfa
-        const newNote = createNote(file.name.replace(/\.pdf$/i, ''));
-        newNote.pages = [];
+if is_crypto:
+    liste_secim = st.sidebar.selectbox("Tarama Havuzu", ["Top 30 Kripto", "Özel Coin Listesi"])
+    if liste_secim == "Özel Coin Listesi":
+        ozel = st.sidebar.text_input("Coinler (virgülle, örn: BTC,ETH,SOL,AVAX)", "BTC,ETH,SOL,AVAX,XRP,DOGE")
+        tickers = [x.strip().upper() + "-USD" for x in ozel.split(",") if x.strip()]
+    else:
+        tickers = KRIPTO_TOP
+else:
+    liste_secim = st.sidebar.selectbox("Tarama Havuzu", ["BIST 30", "BIST 100 (Toplu)", "Özel Hisse Listesi"])
+    if liste_secim == "Özel Hisse Listesi":
+        ozel = st.sidebar.text_input("Hisseler (virgülle)", "THYAO,MGROS,TCELL,AKBNK,DEVA")
+        tickers = [x.strip().upper() + ".IS" for x in ozel.split(",") if x.strip()]
+    elif liste_secim == "BIST 30":
+        tickers = BIST_30
+    else:
+        tickers = BIST_100
 
-        for (let i = 1; i <= maxPages; i++) {
-          loadingText.textContent = `Sayfa ${i} / ${maxPages} işleniyor...`;
-          const pdfPage = await pdf.getPage(i);
-          const vp = pdfPage.getViewport({ scale: 1.5 });
-          const off = document.createElement('canvas');
-          off.width = vp.width; off.height = vp.height;
-          await pdfPage.render({ canvasContext: off.getContext('2d'), viewport: vp }).promise;
-          newNote.pages.push(createEmptyPage('blank', off.toDataURL('image/jpeg', 0.78)));
-        }
+zaman = st.sidebar.radio("Zaman Dilimi", ["Günlük (1D - 2 Yıl)", "4 Saatlik (4H - 1 Yıl)"])
+is_4h = "4H" in zaman
+interval = "1h" if is_4h else "1d"
+period = "1y" if is_4h else "2y"
 
-        data.notes.unshift(newNote);
-        data.activeNoteId = newNote.id;
-        renderNoteList();
-        loadActivePage();
-        saveAll();
-        if (pdf.numPages > 30) alert(`İlk 30 sayfa yüklendi (toplam ${pdf.numPages} sayfa).`);
-      } catch (err) {
-        alert('PDF okunurken hata oluştu: ' + err.message);
-      } finally {
-        loadingOverlay.style.display = 'none';
-        e.target.value = '';
-      }
-    };
+st.sidebar.markdown("---")
+st.sidebar.subheader("🎯 Kurumsal Sinyal Filtreleri")
+rsi_band = st.sidebar.slider("İdeal RSI Bandı", 20, 85, (45, 68))
+vol_mult = st.sidebar.slider("Min. Hacim Çarpanı", 0.5, 3.0, 1.2, 0.1)
+adx_min = st.sidebar.slider("Min. ADX Trend Gücü", 10, 40, 20, 1)
+use_trailing = st.sidebar.checkbox("Backtest'te İz Süren Stop Aktif", value=True)
 
-    // Araçlar
-    document.querySelectorAll('.btn[data-tool]').forEach(btn => {
-      btn.onclick = () => {
-        document.querySelectorAll('.btn[data-tool]').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active'); tool = btn.dataset.tool; renderTapes();
-      };
-    });
-    document.getElementById('palmBtn').onclick = (e) => { penOnly = !penOnly; e.currentTarget.classList.toggle('on', penOnly); };
-    document.getElementById('colorPicker').oninput = e => color = e.target.value;
-    document.getElementById('sizeSlider').oninput = e => size = parseInt(e.target.value);
-    document.getElementById('bgSelect').onchange = () => { drawBackground(); saveAll(); };
-    document.getElementById('searchInput').oninput = renderNoteList;
+st.sidebar.markdown("---")
+st.sidebar.subheader(f"🛡️ ATR Risk & Kasa ({curr})")
+atr_sl = st.sidebar.number_input("Stop Çarpanı (x ATR)", 0.5, 4.0, 1.5, 0.1)
+atr_tp = st.sidebar.number_input("Hedef Çarpanı (x ATR)", 1.0, 8.0, 3.0, 0.5)
+pf_aktif = st.session_state["portfolios"][market_key]
+kasa_val = st.sidebar.number_input(f"Referans Kasa ({curr})", 100, 10000000, max(100, int(pf_aktif["cash"])), 500)
+risk_pct = st.sidebar.slider("İşlem Başı Maks. Risk (%)", 0.5, 5.0, 2.0, 0.5)
 
-    // Zoom
-    document.getElementById('zoomInBtn').onclick = () => { zoom = Math.min(3, zoom + 0.2); updateTransform(); };
-    document.getElementById('zoomOutBtn').onclick = () => { zoom = Math.max(0.6, zoom - 0.2); if (zoom <= 1) { panX = 0; panY = 0; } updateTransform(); };
+# --- ÜST BAR: PİYASA KALKANI (XU100 veya BTC) ---
+st.title(f"🎯 {'Kripto' if is_crypto else 'BIST'} Sniper Pro Terminal V5.1")
+bench_dict, _ = batch_fetch((bench_ticker,), "6mo", "1d", False)
+bench_20d_ret = 0.0
+if bench_ticker in bench_dict:
+    bdf = bench_dict[bench_ticker]
+    son_b, onceki_b = bdf.iloc[-1], bdf.iloc[-2]
+    b_degisim = ((son_b["Close"] - onceki_b["Close"]) / onceki_b["Close"]) * 100
+    if len(bdf) >= 21:
+        bench_20d_ret = ((son_b["Close"] - bdf["Close"].iloc[-21]) / bdf["Close"].iloc[-21]) * 100
+    durum = "🟢 GÜVENLİ (EMA50 Üstü)" if son_b["Close"] > son_b["EMA50"] else "🔴 RİSKLİ (EMA50 Altı)"
 
-    // Pointer Events
-    viewport.addEventListener('pointerdown', (e) => {
-      if (tool === 'pan') { isPanning = true; panStartX = e.clientX - panX; panStartY = e.clientY - panY; return; }
-      if (tool === 'toggleTape') return;
-      if (penOnly && e.pointerType === 'touch') return;
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric(bench_name, f"{son_b['Close']:,.2f} {curr}", f"{b_degisim:.2f}%")
+    c2.metric("Kalkan RSI / ADX", f"{son_b['RSI']:.1f} / {son_b['ADX']:.1f}")
+    c3.metric("Piyasa Kalkanı", durum)
+    c4.metric(f"Sanal Nakit ({market_key})", f"{pf_aktif['cash']:,.2f} {curr}")
 
-      const { x, y } = getCanvasCoords(e);
-      startX = x; startY = y;
+# --- TARAMA BUTONU ---
+if st.button(f"🚀 {market_key} Piyasasını Tara & Analiz Et", type="primary", use_container_width=True):
+    with st.spinner(f"{len(tickers)} varlık taranıyor (ADX, RS, MTF ve Komisyonlu Backtest)..."):
+        data_map, mtf_map = batch_fetch(tuple(tickers), period, interval, is_4h)
+        sonuclar = []
+        sinyal_haritasi = {}
+        ticker_lookup = {}
 
-      if (tool === 'text') {
-        const txt = prompt('Eklenecek metin:');
-        if (txt) {
-          ctx.fillStyle = color; ctx.font = `bold ${14 + size * 2}px system-ui`;
-          ctx.fillText(txt, x, y); pushUndo(); saveAll();
-        }
-        return;
-      }
+        for t, df in data_map.items():
+            son, onceki = df.iloc[-1], df.iloc[-2]
+            degisim = ((son["Close"] - onceki["Close"]) / onceki["Close"]) * 100
+            mtf_ok = mtf_map.get(t, True)
 
-      if (tool === 'tape') {
-        isDrawing = true; currentTapeEl = document.createElement('div');
-        currentTapeEl.className = 'tape';
-        currentTapeEl.style.background = (color === '#1e293b') ? '#facc15' : color;
-        currentTapeEl.style.left = x + 'px'; currentTapeEl.style.top = y + 'px';
-        tapeLayer.appendChild(currentTapeEl); return;
-      }
+            varlik_20_ret = ((son["Close"] - df["Close"].iloc[-21]) / df["Close"].iloc[-21]) * 100 if len(df) >= 21 else 0.0
+            rs_diff = round(varlik_20_ret - bench_20d_ret, 1)
 
-      isDrawing = true;
-      if (tool === 'pen' || tool === 'highlighter' || tool === 'eraser') {
-        ctx.beginPath(); ctx.moveTo(x, y);
-      }
-    });
+            skor = 0.0
+            if son["Close"] > son["EMA50"]: skor += 2.0
+            if son["EMA20"] > son["EMA50"]: skor += 1.0
+            if son["MACD"] > son["MACD_Sig"]: skor += 1.5
+            if rsi_band[0] <= son["RSI"] <= rsi_band[1]: skor += 1.5
+            if son["VolRatio"] >= vol_mult: skor += 1.5
+            if son["ADX"] >= adx_min: skor += 1.0
+            if rs_diff > 0: skor += 0.5
+            if mtf_ok: skor += 1.0
 
-    viewport.addEventListener('pointermove', (e) => {
-      if (isPanning) { panX = e.clientX - panStartX; panY = e.clientY - panStartY; updateTransform(); return; }
-      if (!isDrawing) return;
-      if (penOnly && e.pointerType === 'touch') return;
+            islem_sayisi, win_rate, pf, sig_dates = run_v5_backtest(
+                df, rsi_band[0], rsi_band[1], vol_mult, adx_min, atr_sl, atr_tp, use_trailing
+            )
+            destek, direnc = find_support_resistance(df)
+            sym = clean_symbol(t)
+            sinyal_haritasi[sym] = sig_dates
+            ticker_lookup[sym] = t
 
-      const { x, y } = getCanvasCoords(e);
+            sonuclar.append({
+                "Varlık": sym,
+                f"Fiyat ({curr})": rnd_price(son["Close"]),
+                "Değişim (%)": round(degisim, 2),
+                "Skor": round(skor, 1),
+                "Profit Factor": pf,
+                "Backtest (%)": win_rate,
+                "Test": islem_sayisi,
+                "ADX": round(son["ADX"], 1),
+                f"RS (vs {'BTC' if is_crypto else 'XU100'})": rs_diff,
+                "1D Onay": "✅" if mtf_ok else "❌",
+                "RSI": round(son["RSI"], 1),
+                "Destek": destek,
+                "Direnç": direnc
+            })
 
-      if (tool === 'laser') {
-        tCtx.clearRect(0, 0, tempCanvas.width, tempCanvas.height);
-        tCtx.fillStyle = 'rgba(239,68,68,0.85)'; tCtx.beginPath(); tCtx.arc(x, y, 7, 0, Math.PI * 2); tCtx.fill();
-        return;
-      }
+        st.session_state[f"tarama_{market_key}"] = pd.DataFrame(sonuclar).sort_values(by=["Skor", "Profit Factor"], ascending=False)
+        st.session_state[f"datamap_{market_key}"] = data_map
+        st.session_state[f"sinyal_{market_key}"] = sinyal_haritasi
+        st.session_state[f"lookup_{market_key}"] = ticker_lookup
 
-      if (tool === 'shape') {
-        tCtx.clearRect(0, 0, tempCanvas.width, tempCanvas.height);
-        drawShape(tCtx, document.getElementById('shapeSelect').value, startX, startY, x, y);
-        return;
-      }
+# --- 4 SEKMELİ PRO TERMİNAL ---
+tab1, tab2, tab3, tab4 = st.tabs([
+    "🎯 Canlı Radar", "📊 Pro Grafik Terminali", "💰 Kasa & Pozisyon", f"💼 Sanal Portföy ({market_key})"
+])
 
-      if (tool === 'tape' && currentTapeEl) {
-        currentTapeEl.style.left = Math.min(startX, x) + 'px';
-        currentTapeEl.style.top = Math.min(startY, y) + 'px';
-        currentTapeEl.style.width = Math.abs(x - startX) + 'px';
-        currentTapeEl.style.height = Math.abs(y - startY) + 'px';
-        return;
-      }
+has_data = f"tarama_{market_key}" in st.session_state and not st.session_state[f"tarama_{market_key}"].empty
 
-      const pressure = e.pressure && e.pressure > 0 ? e.pressure : 0.5;
-      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-      if (tool === 'eraser') { ctx.globalCompositeOperation = 'destination-out'; ctx.lineWidth = size * 3; }
-      else if (tool === 'highlighter') { ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = color + '44'; ctx.lineWidth = size * 3.5; }
-      else { ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = color; ctx.lineWidth = Math.max(1, size * (0.4 + pressure)); }
-      ctx.lineTo(x, y); ctx.stroke(); ctx.beginPath(); ctx.moveTo(x, y);
-    });
+if has_data:
+    res_df = st.session_state[f"tarama_{market_key}"]
+    data_map = st.session_state[f"datamap_{market_key}"]
+    sinyal_haritasi = st.session_state[f"sinyal_{market_key}"]
+    ticker_lookup = st.session_state[f"lookup_{market_key}"]
+    rs_col = f"RS (vs {'BTC' if is_crypto else 'XU100'})"
 
-    window.addEventListener('pointerup', (e) => {
-      if (isPanning) { isPanning = false; return; }
-      if (!isDrawing) return;
-      isDrawing = false;
+    # SEKME 1: CANLI RADAR
+    with tab1:
+        f1, f2, f3 = st.columns(3)
+        min_skor = f1.slider("Minimum Güven Skoru", 0.0, 10.0, 6.0, 0.5)
+        sadece_mtf = f2.checkbox("Sadece Günlük (1D) Onaylılar ✅", value=False)
+        sadece_lider = f3.checkbox(f"Sadece {'BTC' if is_crypto else 'Endeks'}'ten Güçlüler (RS > 0)", value=False)
 
-      if (tool === 'laser') { setTimeout(() => tCtx.clearRect(0, 0, tempCanvas.width, tempCanvas.height), 400); return; }
+        filt_df = res_df[res_df["Skor"] >= min_skor]
+        if sadece_mtf:
+            filt_df = filt_df[filt_df["1D Onay"] == "✅"]
+        if sadece_lider:
+            filt_df = filt_df[filt_df[rs_col] > 0]
 
-      if (tool === 'shape') {
-        const { x, y } = getCanvasCoords(e);
-        tCtx.clearRect(0, 0, tempCanvas.width, tempCanvas.height);
-        drawShape(ctx, document.getElementById('shapeSelect').value, startX, startY, x, y);
-        pushUndo(); saveAll(); return;
-      }
+        st.dataframe(filt_df, use_container_width=True, hide_index=True)
 
-      if (tool === 'tape' && currentTapeEl) {
-        const w = parseFloat(currentTapeEl.style.width) || 0, h = parseFloat(currentTapeEl.style.height) || 0;
-        const page = getActivePage();
-        if (w > 12 && h > 12 && page) {
-          page.tapes.push({ x: parseFloat(currentTapeEl.style.left), y: parseFloat(currentTapeEl.style.top), w, h, color: currentTapeEl.style.background, revealed: false });
-        }
-        currentTapeEl = null; renderTapes(); saveAll(); return;
-      }
+    # SEKME 2: PRO GRAFİK TERMİNALİ
+    with tab2:
+        g1, g2 = st.columns([2, 2])
+        with g1:
+            secilen = st.selectbox("İncelenecek Varlık:", res_df["Varlık"].tolist(), key=f"grafik_{market_key}")
+        with g2:
+            mum_secim = st.radio("Yakınlaştırma (Mum):", [40, 80, 150, 250, 500], index=2, horizontal=True)
 
-      ctx.globalCompositeOperation = 'source-over'; pushUndo(); saveAll();
-    });
+        k1, k2, k3, k4 = st.columns(4)
+        show_ema = k1.checkbox("EMA 20 / 50", value=True)
+        show_sr = k2.checkbox("Destek / Direnç", value=True)
+        show_atr = k3.checkbox("ATR Hedef / Stop", value=True)
+        show_sig = k4.checkbox("Sinyal Okları (▲)", value=True)
 
-    // Diğer Butonlar
-    document.getElementById('toggleSidebarBtn').onclick = () => sidebar.classList.toggle('closed');
-    document.getElementById('newNoteBtn').onclick = () => {
-      saveAll(); const n = createNote('Not ' + (data.notes.length + 1));
-      data.notes.unshift(n); data.activeNoteId = n.id; renderNoteList(); loadActivePage(); saveAll();
-    };
-    document.getElementById('noteTitleInput').oninput = (e) => {
-      const n = getActiveNote(); if (n) { n.title = e.target.value; renderNoteList(); saveAll(); }
-    };
-    document.getElementById('addPageBtn').onclick = () => {
-      saveAll(); const n = getActiveNote(); n.pages.push(createEmptyPage(document.getElementById('bgSelect').value));
-      n.activePage = n.pages.length - 1; renderNoteList(); loadActivePage(); saveAll();
-    };
-    document.getElementById('prevPageBtn').onclick = () => { const n = getActiveNote(); if (n.activePage > 0) { saveAll(); n.activePage--; loadActivePage(); } };
-    document.getElementById('nextPageBtn').onclick = () => { const n = getActiveNote(); if (n.activePage < n.pages.length - 1) { saveAll(); n.activePage++; loadActivePage(); } };
+        t_full = ticker_lookup[secilen]
+        df_plot = data_map[t_full].tail(mum_secim)
+        row_info = res_df[res_df["Varlık"] == secilen].iloc[0]
 
-    document.getElementById('undoBtn').onclick = () => {
-      if (undoStack.length <= 1) return;
-      redoStack.push(undoStack.pop());
-      const img = new Image(); img.onload = () => { ctx.clearRect(0, 0, drawCanvas.width, drawCanvas.height); ctx.drawImage(img, 0, 0); saveAll(); };
-      img.src = undoStack[undoStack.length - 1];
-    };
-    document.getElementById('redoBtn').onclick = () => {
-      if (!redoStack.length) return;
-      const next = redoStack.pop(); undoStack.push(next);
-      const img = new Image(); img.onload = () => { ctx.clearRect(0, 0, drawCanvas.width, drawCanvas.height); ctx.drawImage(img, 0, 0); saveAll(); };
-      img.src = next;
-    };
-    document.getElementById('toggleAllTapesBtn').onclick = () => {
-      const p = getActivePage(); if (!p || !p.tapes.length) return;
-      const allOpen = p.tapes.every(t => t.revealed); p.tapes.forEach(t => t.revealed = !allOpen); renderTapes(); saveAll();
-    };
-    document.getElementById('clearPageBtn').onclick = () => {
-      if (!confirm('Bu sayfadaki çizimler ve bantlar silinsin mi? (PDF arka planı korunur)')) return;
-      ctx.clearRect(0, 0, drawCanvas.width, drawCanvas.height); const p = getActivePage(); if (p) p.tapes = [];
-      renderTapes(); pushUndo(); saveAll();
-    };
-    document.getElementById('savePngBtn').onclick = () => {
-      const out = document.createElement('canvas'); out.width = bgCanvas.width; out.height = bgCanvas.height;
-      const o = out.getContext('2d'); o.drawImage(bgCanvas, 0, 0); o.drawImage(drawCanvas, 0, 0);
-      const a = document.createElement('a'); a.download = (getActiveNote().title || 'not') + '.png'; a.href = out.toDataURL('image/png'); a.click();
-    };
-    document.getElementById('addImageBtn').onclick = () => document.getElementById('imageFileInput').click();
-    document.getElementById('imageFileInput').onchange = (e) => {
-      const f = e.target.files[0]; if (!f) return;
-      const r = new FileReader(); r.onload = (ev) => {
-        const p = getActivePage();
-        if (p) { p.bgImage = ev.target.result; drawBackground(); saveAll(); }
-      }; r.readAsDataURL(f);
-    };
-    document.getElementById('exportJsonBtn').onclick = () => {
-      saveAll(); const b = new Blob([JSON.stringify(data)], { type: 'application/json' });
-      const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'notes-ultra-yedek.json'; a.click();
-    };
-    document.getElementById('importJsonBtn').onclick = () => document.getElementById('importJsonFile').click();
-    document.getElementById('importJsonFile').onchange = (e) => {
-      const f = e.target.files[0]; if (!f) return;
-      const r = new FileReader(); r.onload = (ev) => {
-        try { data = JSON.parse(ev.target.result); localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); renderNoteList(); loadActivePage(); alert('Yedek yüklendi Şef!'); }
-        catch (err) { alert('Dosya okunamadı!'); }
-      }; r.readAsText(f);
-    };
+        son_fiyat = df_plot["Close"].iloc[-1]
+        son_atr = df_plot["ATR"].iloc[-1]
+        sl_seviye = rnd_price(son_fiyat - (son_atr * atr_sl))
+        tp_seviye = rnd_price(son_fiyat + (son_atr * atr_tp))
 
-    window.addEventListener('resize', () => resizeCanvas(true));
-    resizeCanvas(false);
-    loadAll();
-  </script>
-</body>
-</html>
+        fig = make_subplots(rows=3, cols=1, shared_xaxes=True, vertical_spacing=0.03, row_heights=[0.62, 0.19, 0.19])
+
+        fig.add_trace(go.Candlestick(
+            x=df_plot["DateStr"], open=df_plot["Open"], high=df_plot["High"],
+            low=df_plot["Low"], close=df_plot["Close"], name="Fiyat",
+            increasing_line_color="#00E676", decreasing_line_color="#FF1744"
+        ), row=1, col=1)
+
+        if show_ema:
+            fig.add_trace(go.Scatter(x=df_plot["DateStr"], y=df_plot["EMA20"], line=dict(color="#00E5FF", width=1.4), name="EMA 20"), row=1, col=1)
+            fig.add_trace(go.Scatter(x=df_plot["DateStr"], y=df_plot["EMA50"], line=dict(color="#FF9100", width=1.8), name="EMA 50"), row=1, col=1)
+
+        if show_sig:
+            sig_in_view = [d for d in sinyal_haritasi[secilen] if d in df_plot.index]
+            if sig_in_view:
+                fig.add_trace(go.Scatter(
+                    x=df_plot.loc[sig_in_view, "DateStr"],
+                    y=df_plot.loc[sig_in_view, "Low"] * 0.985,
+                    mode="markers", marker=dict(symbol="triangle-up", size=12, color="#00E676"),
+                    name="Sniper AL"
+                ), row=1, col=1)
+
+        if show_atr:
+            fig.add_hline(y=tp_seviye, line_dash="dash", line_color="#00E676", annotation_text=f"Hedef: {tp_seviye}", row=1, col=1)
+            fig.add_hline(y=sl_seviye, line_dash="dash", line_color="#FF1744", annotation_text=f"Stop: {sl_seviye}", row=1, col=1)
+
+        if show_sr:
+            fig.add_hline(y=row_info["Direnç"], line_dash="dot", line_color="#FFD600", annotation_text=f"Direnç: {row_info['Direnç']}", annotation_position="top left", row=1, col=1)
+            fig.add_hline(y=row_info["Destek"], line_dash="dot", line_color="#29B6F6", annotation_text=f"Destek: {row_info['Destek']}", annotation_position="bottom left", row=1, col=1)
+
+        vol_colors = ["#00E676" if c >= o else "#FF1744" for c, o in zip(df_plot["Close"], df_plot["Open"])]
+        fig.add_trace(go.Bar(x=df_plot["DateStr"], y=df_plot["Volume"], marker_color=vol_colors, name="Hacim"), row=2, col=1)
+
+        fig.add_trace(go.Scatter(x=df_plot["DateStr"], y=df_plot["RSI"], line=dict(color="#D500F9", width=1.5), name="RSI 14"), row=3, col=1)
+        fig.add_hline(y=70, line_dash="dot", line_color="gray", row=3, col=1)
+        fig.add_hline(y=30, line_dash="dot", line_color="gray", row=3, col=1)
+
+        fig.update_layout(
+            template="plotly_dark", height=700, dragmode="pan", hovermode="x unified",
+            xaxis_rangeslider_visible=False, margin=dict(l=10, r=10, t=45, b=10),
+            legend=dict(orientation="h", yanchor="bottom", y=1.01, xanchor="right", x=1),
+            title=f"{secilen} ({curr}) | Skor: {row_info['Skor']}/10 | PF: {row_info['Profit Factor']} | ADX: {row_info['ADX']}"
+        )
+        fig.update_xaxes(type="category", nticks=8)
+        st.plotly_chart(fig, use_container_width=True, config={"scrollZoom": True, "displaylogo": False, "modeBarButtonsToRemove": ["lasso2d", "select2d", "autoScale2d"]})
+
+    # SEKME 3: KASA & POZİSYON HESAPLAYICI
+    with tab3:
+        st.subheader(f"💰 Pozisyon Planlama & Sanal Alım ({curr})")
+        hesap_varlik = st.selectbox("İşlem Planlanacak Varlık:", res_df["Varlık"].tolist(), key=f"risk_{market_key}")
+        t_r = ticker_lookup[hesap_varlik]
+        df_r = data_map[t_r]
+        giris = rnd_price(df_r["Close"].iloc[-1])
+        atr_val = df_r["ATR"].iloc[-1]
+        stop = rnd_price(giris - (atr_val * atr_sl))
+        hedef = rnd_price(giris + (atr_val * atr_tp))
+
+        birim_risk = max(giris - stop, 1e-6)
+        maks_kayip = kasa_val * (risk_pct / 100)
+        miktar = round(maks_kayip / birim_risk, 4) if is_crypto else int(maks_kayip / birim_risk)
+        poz_tutari = round(miktar * giris, 2)
+        olasi_kar = round(miktar * (hedef - giris), 2)
+
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("Giriş Fiyatı", f"{giris} {curr}")
+        m2.metric("ATR Stop-Loss", f"{stop} {curr}", f"-{round((giris-stop)/giris*100, 1)}%")
+        m3.metric("ATR Take-Profit", f"{hedef} {curr}", f"+{round((hedef-giris)/giris*100, 1)}%")
+        m4.metric("Önerilen Miktar", f"{miktar} {'Adet' if is_crypto else 'Lot'}")
+
+        st.info(f"**Özet ({hesap_varlik}):** Tutar: **{poz_tutari:,.2f} {curr}** | Stop Riski: **-{maks_kayip:,.2f} {curr}** | Hedef Kâr: **+{olasi_kar:,.2f} {curr}**")
+
+        if st.button(f"📥 {hesap_varlik} ({miktar}) Sanal Portföye AL", type="primary"):
+            maliyet = poz_tutari * 1.001
+            if miktar <= 0:
+                st.error("Miktar 0 olamaz.")
+            elif maliyet > pf_aktif["cash"]:
+                st.error(f"Yetersiz Sanal Nakit! Mevcut: {pf_aktif['cash']:,.2f} {curr}")
+            else:
+                pf_aktif["cash"] -= maliyet
+                pf_aktif["open"].append({
+                    "Varlık": hesap_varlik, "Ticker": t_r,
+                    "Tarih": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                    "Miktar": miktar, "Alis": giris, "Stop": stop, "Hedef": hedef
+                })
+                st.success(f"{hesap_varlik} {market_key} sanal portföyüne eklendi! 🚀")
+else:
+    with tab1:
+        st.info(f"Taramayı başlatmak için yukarıdaki **'🚀 {market_key} Piyasasını Tara & Analiz Et'** butonuna bas Şef.")
+    with tab2:
+        st.info("Önce tarama yapmalısın.")
+    with tab3:
+        st.info("Önce tarama yapmalısın.")
+
+# SEKME 4: SANAL TEST PORTFÖYÜ
+with tab4:
+    st.subheader(f"💼 Sanal Test Portföyü — {market_key} ({curr})")
+
+    acik_deger = 0.0
+    guncel_tablo = []
+    for idx, pos in enumerate(pf_aktif["open"]):
+        t_key = pos["Ticker"]
+        if has_data and t_key in st.session_state[f"datamap_{market_key}"]:
+            guncel_fiyat = rnd_price(st.session_state[f"datamap_{market_key}"][t_key]["Close"].iloc[-1])
+        else:
+            d_tmp = yf.download(t_key, period="5d", interval="1d", progress=False)
+            guncel_fiyat = rnd_price(d_tmp["Close"].iloc[-1]) if not d_tmp.empty else pos["Alis"]
+
+        tutar = guncel_fiyat * pos["Miktar"]
+        acik_deger += tutar
+        kz_tutar = round((guncel_fiyat - pos["Alis"]) * pos["Miktar"], 2)
+        kz_pct = round(((guncel_fiyat - pos["Alis"]) / pos["Alis"]) * 100, 2)
+
+        durum_etiket = "⏳ Açık"
+        if guncel_fiyat >= pos["Hedef"]: durum_etiket = "🎯 HEDEFE ULAŞTI!"
+        elif guncel_fiyat <= pos["Stop"]: durum_etiket = "🛑 STOP OLDU!"
+
+        guncel_tablo.append({
+            "ID": idx, "Varlık": pos["Varlık"], "Miktar": pos["Miktar"],
+            "Alış": pos["Alis"], "Güncel": guncel_fiyat,
+            "Stop": pos["Stop"], "Hedef": pos["Hedef"],
+            f"K/Z ({curr})": kz_tutar, "K/Z (%)": kz_pct, "Durum": durum_etiket
+        })
+
+    toplam_varlik = pf_aktif["cash"] + acik_deger
+    p1, p2, p3 = st.columns(3)
+    p1.metric("Toplam Portföy", f"{toplam_varlik:,.2f} {curr}")
+    p2.metric("Kullanılabilir Nakit", f"{pf_aktif['cash']:,.2f} {curr}")
+    p3.metric("Açık Pozisyonlar", f"{acik_deger:,.2f} {curr}")
+
+    st.markdown("### 📌 Açık Pozisyonlar")
+    if guncel_tablo:
+        st.dataframe(pd.DataFrame(guncel_tablo).drop(columns=["ID"]), use_container_width=True, hide_index=True)
+        kapat_sec = st.selectbox("Kapatmak İstediğin Pozisyon:", [f"{r['ID']} - {r['Varlık']} ({r['Miktar']})" for r in guncel_tablo])
+        if st.button("🔴 Seçili Pozisyonu Güncel Fiyattan Kapat"):
+            k_id = int(kapat_sec.split(" - ")[0])
+            row_k = guncel_tablo[k_id]
+            satis_geliri = (row_k["Güncel"] * row_k["Miktar"]) * 0.999
+            pf_aktif["cash"] += satis_geliri
+            kapanan = pf_aktif["open"].pop(k_id)
+            kapanan["Satis"] = row_k["Güncel"]
+            kapanan[f"Net K/Z ({curr})"] = row_k[f"K/Z ({curr})"]
+            kapanan["Net K/Z (%)"] = row_k["K/Z (%)"]
+            kapanan["Kapanis_Tarihi"] = datetime.now().strftime("%Y-%m-%d %H:%M")
+            pf_aktif["closed"].append(kapanan)
+            st.success(f"{row_k['Varlık']} kapatıldı!")
+            st.rerun()
+    else:
+        st.info(f"Henüz açık {market_key} pozisyonu yok.")
+
+    if pf_aktif["closed"]:
+        st.markdown("### 📜 Kapanan İşlem Geçmişi")
+        st.dataframe(pd.DataFrame(pf_aktif["closed"]), use_container_width=True, hide_index=True)
+
+    st.markdown("---")
+    st.markdown("### 💾 Tüm Portföyleri Yedekle (BIST + Kripto)")
+    b1, b2 = st.columns(2)
+    yedek_data = json.dumps(st.session_state["portfolios"], ensure_ascii=False, indent=2)
+    b1.download_button("⬇️ Portföyü Yedekle (JSON)", yedek_data, file_name="sniper_v5_portfoy.json", mime="application/json")
+
+    yuklenen = b2.file_uploader("⬆️ Yedekten Geri Yükle (JSON)", type=["json"])
+    if yuklenen is not None:
+        try:
+            loaded = json.load(yuklenen)
+            if isinstance(loaded, dict) and "BIST" in loaded and "KRIPTO" in loaded:
+                st.session_state["portfolios"] = loaded
+                st.success("BIST ve Kripto portföyleri yedekten yüklendi! 🚀")
+            else:
+                st.warning("Bu dosya V5 formatında değil, yüklenmedi.")
+        except Exception:
+            st.error("Geçersiz JSON dosyası.")
